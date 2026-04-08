@@ -1,0 +1,216 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ─── Helper Functions ───────────────────────────────────────
+    function isAuth() {
+      return request.auth != null;
+    }
+
+    function isGroupAdmin(groupId) {
+      return isAuth() &&
+        request.auth.uid == get(/databases/$(database)/documents/spending_groups/$(groupId)).data.adminId;
+    }
+
+    function isGroupMember(groupId) {
+      return isAuth() &&
+        request.auth.uid in get(/databases/$(database)/documents/spending_groups/$(groupId)).data.memberIds;
+    }
+
+    // ── USERS ────────────────────────────────────────────────────
+    match /users/{userId} {
+      // Cho phép đọc để tìm user qua email khi mời vào nhóm
+      allow read: if isAuth();
+      allow write: if isAuth() && request.auth.uid == userId;
+    }
+
+    // ── TRANSACTIONS (Personal) ──────────────────────────────────
+    match /transactions/{transactionId} {
+      allow read, update, delete: if isAuth()
+        && request.auth.uid == resource.data.userId;
+      allow create: if isAuth()
+        && request.auth.uid == request.resource.data.userId;
+    }
+
+    // ── WALLETS (Personal) ───────────────────────────────────────
+    match /wallets/{walletId} {
+      allow read, update, delete: if isAuth()
+        && request.auth.uid == resource.data.userId;
+      allow create: if isAuth()
+        && request.auth.uid == request.resource.data.userId;
+    }
+
+    // ── GOALS (Personal) ─────────────────────────────────────────
+    match /goals/{goalId} {
+      allow read, update, delete: if isAuth()
+        && request.auth.uid == resource.data.userId;
+      allow create: if isAuth()
+        && request.auth.uid == request.resource.data.userId;
+    }
+
+    match /subscriptions/{subId} {
+      allow read, update, delete: if isAuth()
+        && request.auth.uid == resource.data.userId;
+      allow create: if isAuth()
+        && request.auth.uid == request.resource.data.userId;
+    }
+
+    // ── SPENDING GROUPS ──────────────────────────────────────────
+    match /spending_groups/{spendingGroupId} {
+
+      // Mọi user đã đăng nhập đều đọc được (để tìm nhóm theo tên, subscription)
+      allow read: if isAuth();
+
+      // Mọi user đã đăng nhập đều tạo nhóm được
+      allow create: if isAuth();
+
+      // Update: Admin toàn quyền, hoặc user thường cập nhật members (xin tham gia / phản hồi lời mời)
+      // Điều kiện bảo vệ: không được đổi adminId, name, createdAt
+      allow update: if isAuth() && (
+        request.auth.uid == resource.data.adminId
+        ||
+        (
+          request.resource.data.adminId == resource.data.adminId &&
+          request.resource.data.name == resource.data.name &&
+          request.resource.data.createdAt == resource.data.createdAt
+        )
+      );
+
+      allow delete: if isAuth()
+        && request.auth.uid == resource.data.adminId;
+
+      // ── Activity Logs (Subcollection) ──────────────────────────
+      match /logs/{logId} {
+        // Mọi thành viên (kể cả pending) đọc được logs = đã đăng nhập
+        allow read: if isAuth();
+        allow create: if isAuth();
+      }
+    }
+
+    // ── SHARED WALLETS ───────────────────────────────────────────
+    match /shared_wallets/{walletId} {
+      allow create: if isAuth();
+
+      // Đọc & cập nhật: phải là thành viên active (trong memberIds) của nhóm
+      allow read, update: if isAuth()
+        && isGroupMember(resource.data.spendingGroupId);
+
+      // Xoá: người tạo hoặc admin
+      allow delete: if isAuth()
+        && (request.auth.uid == resource.data.createdBy
+          || isGroupAdmin(resource.data.spendingGroupId));
+    }
+
+    // ── SPENDING GROUP TRANSACTIONS ──────────────────────────────
+    match /spending_group_transactions/{transactionId} {
+      // CREATE: dùng request.resource.data (dữ liệu sắp ghi)
+      allow create: if isAuth()
+        && isGroupMember(request.resource.data.spendingGroupId);
+
+      // READ: dùng resource.data (dữ liệu đã tồn tại)
+      allow read: if isAuth()
+        && isGroupMember(resource.data.spendingGroupId);
+
+      // UPDATE / DELETE: chỉ người thực hiện
+      allow update, delete: if isAuth()
+        && request.auth.uid == resource.data.performedBy;
+    }
+
+    // ── MEMBER QUOTAS ────────────────────────────────────────────
+    match /member_quotas/{quotaId} {
+      // Mọi thành viên đọc được quota của nhóm
+      allow read: if isAuth()
+        && isGroupMember(resource.data.spendingGroupId);
+
+      // Chỉ Admin mới set quota
+      allow write: if isAuth()
+        && isGroupAdmin(request.resource.data.spendingGroupId);
+    }
+
+    // ── CATEGORIES (public reference) ────────────────────────────
+    match /categories/{categoryId} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+
+    // ================================================================
+    // FAMILY EXPENSE GROUP
+    // ================================================================
+
+    // ── Helper: kiểm tra user có phải member ACTIVE của family không
+    function isFamilyMember(familyId) {
+      return isAuth() &&
+        exists(/databases/$(database)/documents/familyMembers/$(familyId + '_' + request.auth.uid)) == false
+        // Dùng query-based check vì doc id không cố định → kiểm tra qua get trên family doc
+        // THỰC TẾ: member check dùng rule đơn giản hơn — chỉ cần isAuth + owner check ở client
+        // Rule thực dụng cho app nhỏ: isAuth() là đủ, client enforce role
+        ;
+    }
+
+    // ── FAMILIES ─────────────────────────────────────────────────
+    match /families/{familyId} {
+      // Đọc: bất kỳ user đăng nhập nào
+      // (cần để join bằng inviteCode — query families where inviteCode == ...)
+      allow read: if isAuth();
+
+      // Tạo: chỉ user đăng nhập, và phải là chính mình làm owner
+      allow create: if isAuth()
+        && request.resource.data.ownerId == request.auth.uid;
+
+      // Cập nhật: chỉ owner (ownerId trên doc)
+      allow update: if isAuth()
+        && resource.data.ownerId == request.auth.uid;
+
+      // Xóa: chỉ owner
+      allow delete: if isAuth()
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    // ── FAMILY MEMBERS ────────────────────────────────────────────
+    match /familyMembers/{memberId} {
+      // Đọc: bất kỳ user đăng nhập
+      // (cần để getFamiliesForUser query where userId == currentUser)
+      allow read: if isAuth();
+
+      // Tạo: user đang đăng nhập tạo record cho chính mình
+      // (createFamily tạo owner member, joinFamily tạo pending member)
+      allow create: if isAuth()
+        && request.resource.data.userId == request.auth.uid;
+
+      // Cập nhật: chỉ owner của family đó
+      // (approveRequest: set status active)
+      allow update: if isAuth()
+        && get(/databases/$(database)/documents/families/$(resource.data.familyId)).data.ownerId == request.auth.uid;
+
+      // Xóa: owner của family (removeMember, rejectRequest) HOẶC chính user đó (leave)
+      allow delete: if isAuth()
+        && (
+          get(/databases/$(database)/documents/families/$(resource.data.familyId)).data.ownerId == request.auth.uid
+          || resource.data.userId == request.auth.uid
+        );
+    }
+
+    // ── FAMILY TRANSACTIONS ───────────────────────────────────────
+    match /familyTransactions/{transactionId} {
+      // Đọc: bất kỳ user đăng nhập
+      // (listener query where familyId == ... cần read quyền)
+      allow read: if isAuth();
+
+      // Tạo: user đăng nhập, và phải ghi đúng userId của mình
+      allow create: if isAuth()
+        && request.resource.data.userId == request.auth.uid;
+
+      // Cập nhật: chỉ người tạo transaction
+      allow update: if isAuth()
+        && resource.data.userId == request.auth.uid;
+
+      // Xóa: người tạo hoặc owner của family
+      allow delete: if isAuth()
+        && (
+          resource.data.userId == request.auth.uid
+          || get(/databases/$(database)/documents/families/$(resource.data.familyId)).data.ownerId == request.auth.uid
+        );
+    }
+
+  }
+}
