@@ -6,20 +6,20 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import React, { useEffect, useState } from 'react';
+import { CustomNavbar } from '../components/CustomNavbar';
+import { AccountScreen } from '../screens/AccountScreen';
 import { AddTransactionScreen } from '../screens/AddTransactionScreen';
+import { FamilyDetailScreen } from '../screens/family/FamilyDetailScreen';
+import { FamilyListScreen } from '../screens/family/FamilyListScreen';
 import { LoginScreen } from '../screens/LoginScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
-import { AccountScreen } from '../screens/AccountScreen';
-import { WalletManagementScreen } from '../screens/WalletManagementScreen';
-import { SpendingGroupScreen } from '../screens/SpendingGroupScreen';
 import { SpendingGroupDetailScreen } from '../screens/spending-group/SpendingGroupDetailScreen';
-import { FamilyListScreen } from '../screens/family/FamilyListScreen';
-import { FamilyDetailScreen } from '../screens/family/FamilyDetailScreen';
+import { SpendingGroupScreen } from '../screens/SpendingGroupScreen';
 import SplashScreen from '../screens/SplashScreen';
 import { TermsScreen } from '../screens/TermsScreen';
 import { TransactionDetailScreen } from '../screens/TransactionDetailScreen';
+import { WalletManagementScreen } from '../screens/WalletManagementScreen';
 import { useAuthStore } from '../store/authStore';
-import { CustomNavbar } from '../components/CustomNavbar';
 import { Transaction } from '../types';
 import { TabNavigator } from './TabNavigator';
 
@@ -54,11 +54,6 @@ export const RootNavigator: React.FC = () => {
       } catch {
         setHasAgreedTerms(false);
       }
-      
-      // Thời gian hiển thị Splash Screen giả lập 2.5 giây
-      setTimeout(() => {
-        setShowSplash(false);
-      }, 2500);
     };
     
     bootstrap();

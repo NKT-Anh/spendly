@@ -8,61 +8,38 @@
     "scheme": "spendly",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
+
     "ios": {
       "supportsTablet": true,
+      "icon": "./assets/images/icon.png",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "Chúng tôi cần quyền truy cập thư viện ảnh của bạn để lưu trữ hóa đơn giao dịch",
         "NSCameraUsageDescription": "Chúng tôi cần quyền truy cập camera để chụp hóa đơn giao dịch",
         "NSPhotoLibraryAddUsageDescription": "Chúng tôi cần quyền lưu ảnh vào thư viện của bạn"
       }
     },
+
     "android": {
+      "package": "com.thaianh2003.spendly",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "foregroundImage": "./assets/images/icon.png",
+        "backgroundColor": "#E6F4FE"
       },
-      "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.CAMERA",
-        "android.permission.READ_EXTERNAL_STORAGE",
-        "android.permission.READ_MEDIA_IMAGES",
-        "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.CAMERA",
-        "android.permission.READ_EXTERNAL_STORAGE",
-        "android.permission.READ_MEDIA_IMAGES",
-        "android.permission.WRITE_EXTERNAL_STORAGE"
-      ],
-      "package": "com.thaianh2003.spendly"
+        "android.permission.READ_MEDIA_IMAGES"
+      ]
     },
+
     "web": {
       "output": "static",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/icon.png"
     },
-    "plugins": [
-      [
-        "expo-splash-screen",
-        {
-          "image": "./assets/images/splash.png",
-          "resizeMode": "contain",
-          "backgroundColor": "#ffffff",
-          "dark": {
-            "backgroundColor": "#000000"
-          }
-        }
-      ]
-    ],
-    "permissions": [
-      "android.permission.CAMERA",
-      "android.permission.READ_EXTERNAL_STORAGE",
-      "android.permission.READ_MEDIA_IMAGES",
-      "android.permission.WRITE_EXTERNAL_STORAGE"
-    ],
+
     "experiments": {
       "reactCompiler": true
     },
+
     "extra": {
       "eas": {
         "projectId": "7927d752-bcb2-4e0d-adc5-35f6932c3497"

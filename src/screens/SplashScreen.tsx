@@ -1,14 +1,14 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Animated,
-  Dimensions,
-  Image,
-  StatusBar,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
+    Animated,
+    Dimensions,
+    Image,
+    StatusBar,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -60,8 +60,7 @@ const SplashScreen: React.FC<SplashScreenProps> = ({ onFinish }) => {
       duration: 2500,
       useNativeDriver: false,
     }).start(() => {
-      // Tự động chuyển sang Login sau khi load xong (Hoặc giữ Touchable để bấm)
-      // navigation.replace('Login'); 
+      onFinish?.();
     });
 
     // 3. Hiệu ứng trôi lửng lơ
@@ -95,7 +94,7 @@ const SplashScreen: React.FC<SplashScreenProps> = ({ onFinish }) => {
     }, 60);
 
     return () => clearInterval(interval);
-  }, []);
+  }, [fadeAnim, floatAnim, onFinish, particles, progress, slideUp, sloganText]);
 
   return (
     <TouchableOpacity

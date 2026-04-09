@@ -50,3 +50,4 @@ app-example
 .env.local
 .env.example
 .env.production
+src/constants/config.ts
