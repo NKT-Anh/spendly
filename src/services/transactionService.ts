@@ -18,6 +18,19 @@ import { CategoryId, Transaction, TransactionType } from '../types';
 import { uploadImageToCloudinary } from './cloudinaryService';
 import { db } from './firebase';
 
+const DEV_LOG = __DEV__;
+const debugLog = (...args: unknown[]) => {
+  if (DEV_LOG) {
+    console.log(...args);
+  }
+};
+
+const debugWarn = (...args: unknown[]) => {
+  if (DEV_LOG) {
+    console.warn(...args);
+  }
+};
+
 // Định nghĩa kiểu dữ liệu truyền vào từ Store (Đã làm sạch amount thành number)
 export type AddTransactionData = {
   amount: number;
@@ -63,15 +76,16 @@ export const transactionService = {
     // 1. Xử lý Upload ảnh (nếu có)
     if (imageUri) {
       try {
-        console.log(`[Transaction Add] 🖼️ Bắt đầu upload ảnh...`);
+        debugLog(`[Transaction Add] 🖼️ Bắt đầu upload ảnh...`);
         imageUrl = await uploadImageToCloudinary(imageUri, `spendly/${userId}/receipts`);
-        console.log(`[Transaction Add] ✅ Ảnh đã lưu vào Cloudinary: ${imageUrl}`);
+        debugLog(`[Transaction Add] ✅ Ảnh đã lưu vào Cloudinary: ${imageUrl}`);
       } catch (e) {
-        console.warn('[Transaction Add] ⚠️ Upload ảnh thất bại:', e);
-        console.warn('[Transaction Add] 📝 Giao dịch sẽ được lưu mà không có ảnh');
+        debugWarn('[Transaction Add] ⚠️ Upload ảnh thất bại:', e);
+        debugWarn('[Transaction Add] 📝 Chuyển sang lưu local URI để không mất ảnh');
+        imageUrl = imageUri;
       }
     } else {
-      console.log(`[Transaction Add] ℹ️ Không có ảnh đính kèm`);
+      debugLog(`[Transaction Add] ℹ️ Không có ảnh đính kèm`);
     }
 
     // 2. Chuẩn bị dữ liệu Payload
@@ -109,7 +123,7 @@ export const transactionService = {
       updatedAt: now 
     });
 
-    console.log(`[Transaction Add] 📋 Chuẩn bị dữ liệu giao dịch:`, {
+    debugLog(`[Transaction Add] 📋 Chuẩn bị dữ liệu giao dịch:`, {
       amount: data.amount,
       type: data.type,
       date: data.date,
@@ -117,10 +131,10 @@ export const transactionService = {
       imageUrl: imageUrl || '(không có)',
     });
 
-    console.log(`[Transaction Add] 💾 Lưu vào Firebase...`);
+    debugLog(`[Transaction Add] 💾 Lưu vào Firebase...`);
     await batch.commit();
-    console.log(`[Transaction Add] ✅ Giao dịch đã được lưu vào Firebase (ID: ${txRef.id})`);
-    console.log(`[Transaction Add] 📊 Dữ liệu đã lưu:`, payload);
+    debugLog(`[Transaction Add] ✅ Giao dịch đã được lưu vào Firebase (ID: ${txRef.id})`);
+    debugLog(`[Transaction Add] 📊 Dữ liệu đã lưu:`, payload);
 
     return { id: txRef.id, ...payload };
   },
@@ -163,15 +177,16 @@ export const transactionService = {
 
     if (imageUri) {
       try {
-        console.log(`[Transaction Update] 🖼️ Bắt đầu upload ảnh mới...`);
+        debugLog(`[Transaction Update] 🖼️ Bắt đầu upload ảnh mới...`);
         nextImageUrl = await uploadImageToCloudinary(imageUri, `spendly/${transaction.userId}/receipts`);
-        console.log(`[Transaction Update] ✅ Ảnh mới đã lưu vào Cloudinary: ${nextImageUrl}`);
+        debugLog(`[Transaction Update] ✅ Ảnh mới đã lưu vào Cloudinary: ${nextImageUrl}`);
       } catch (e) {
         console.error(`[Transaction Update] ❌ Upload ảnh thất bại:`, e);
-        console.log(`[Transaction Update] ℹ️ Sẽ giữ ảnh cũ (nếu có)`);
+        debugLog(`[Transaction Update] ℹ️ Chuyển sang local URI để tránh mất ảnh mới`);
+        nextImageUrl = imageUri;
       }
     } else {
-      console.log(`[Transaction Update] ℹ️ Không có ảnh mới, giữ ảnh cũ`);
+      debugLog(`[Transaction Update] ℹ️ Không có ảnh mới, giữ ảnh cũ`);
     }
 
     const txPayload = {
@@ -215,10 +230,10 @@ export const transactionService = {
       });
     }
 
-    console.log(`[Transaction Update] 💾 Lưu thay đổi vào Firebase...`);
+    debugLog(`[Transaction Update] 💾 Lưu thay đổi vào Firebase...`);
     await batch.commit();
-    console.log(`[Transaction Update] ✅ Giao dịch đã được cập nhật (ID: ${transaction.id})`);
-    console.log(`[Transaction Update] 📊 Dữ liệu cập nhật:`, txPayload);
+    debugLog(`[Transaction Update] ✅ Giao dịch đã được cập nhật (ID: ${transaction.id})`);
+    debugLog(`[Transaction Update] 📊 Dữ liệu cập nhật:`, txPayload);
 
     return {
       ...previousTx,

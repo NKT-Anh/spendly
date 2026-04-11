@@ -1,6 +1,19 @@
 import { CLOUDINARY_CONFIG } from '../constants/config';
 
 const CLOUDINARY_UPLOAD_BASE_URL = 'https://api.cloudinary.com/v1_1';
+const DEV_LOG = __DEV__;
+
+const debugLog = (...args: unknown[]) => {
+  if (DEV_LOG) {
+    console.log(...args);
+  }
+};
+
+const debugWarn = (...args: unknown[]) => {
+  if (DEV_LOG) {
+    console.warn(...args);
+  }
+};
 
 export const uploadImageToCloudinary = async (
   imageUri: string,
@@ -13,9 +26,9 @@ export const uploadImageToCloudinary = async (
   const fileName = `receipt-${Date.now()}.jpg`;
   const formData = new FormData();
 
-  console.log(`[Cloudinary] 🔵 Bắt đầu upload ảnh: ${fileName}`);
-  console.log(`[Cloudinary] 📍 Thư mục: ${folder}`);
-  console.log(`[Cloudinary] 🖼️ URI gốc: ${imageUri}`);
+  debugLog(`[Cloudinary] 🔵 Bắt đầu upload ảnh: ${fileName}`);
+  debugLog(`[Cloudinary] 📍 Thư mục: ${folder}`);
+  debugLog(`[Cloudinary] 🖼️ URI gốc: ${imageUri}`);
 
   formData.append('file', {
     uri: imageUri,
@@ -26,7 +39,7 @@ export const uploadImageToCloudinary = async (
   formData.append('folder', folder);
 
   try {
-    console.log(`[Cloudinary] 📤 Đang gửi tới Cloudinary...`);
+    debugLog(`[Cloudinary] 📤 Đang gửi tới Cloudinary...`);
     const response = await fetch(
       `${CLOUDINARY_UPLOAD_BASE_URL}/${CLOUDINARY_CONFIG.cloudName}/image/upload`,
       {
@@ -39,16 +52,16 @@ export const uploadImageToCloudinary = async (
     if (!response.ok) {
       const message = result?.error?.message || 'Upload Cloudinary thất bại';
       console.error(`[Cloudinary] ❌ Lỗi upload:`, message);
-      console.error(`[Cloudinary] 📋 Chi tiết lỗi:`, result.error);
+      debugWarn(`[Cloudinary] 📋 Chi tiết lỗi:`, result.error);
       throw new Error(message);
     }
 
     const secureUrl = result.secure_url as string;
-    console.log(`[Cloudinary] ✅ Upload thành công!`);
-    console.log(`[Cloudinary] 🔗 URL ảnh: ${secureUrl}`);
-    console.log(`[Cloudinary] 📊 Kích thước: ${result.bytes} bytes`);
-    console.log(`[Cloudinary] 🎥 Phiên bản: ${result.version}`);
-    console.log(`[Cloudinary] 🏷️ Public ID: ${result.public_id}`);
+    debugLog(`[Cloudinary] ✅ Upload thành công!`);
+    debugLog(`[Cloudinary] 🔗 URL ảnh: ${secureUrl}`);
+    debugLog(`[Cloudinary] 📊 Kích thước: ${result.bytes} bytes`);
+    debugLog(`[Cloudinary] 🎥 Phiên bản: ${result.version}`);
+    debugLog(`[Cloudinary] 🏷️ Public ID: ${result.public_id}`);
 
     return secureUrl;
   } catch (error) {
