@@ -9,6 +9,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import React, { useState } from 'react';
 import {
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -38,6 +39,7 @@ export const UtilityHubScreen: React.FC = () => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { user } = useAuthStore();
   const { wallets, getTotalBalance } = useWallets();
+  const [showShareWalletOptions, setShowShareWalletOptions] = useState(false);
 
   const getVietnamGreeting = () => {
     const date = new Date();
@@ -75,6 +77,54 @@ export const UtilityHubScreen: React.FC = () => {
       setHiddenBadges((prev) => ({ ...prev, [tile.id]: true }));
     }
     tile.onPress();
+  };
+
+  const buildWalletShareMessage = (walletId: string) => {
+    const wallet = wallets.find((item) => item.id === walletId);
+    if (!wallet) return '';
+    return [
+      'SPENDLY - CHIA SE VI',
+      `Ten vi: ${wallet.name}`,
+      `So du hien tai: ${formatCurrencyFull(wallet.balance)}`,
+      '',
+      'Duoc chia se tu ung dung Spendly.',
+    ].join('\n');
+  };
+
+  const handleShareWallet = async (walletId: string) => {
+    const wallet = wallets.find((item) => item.id === walletId);
+    if (!wallet) return;
+
+    try {
+      await Share.share({
+        title: `Chia se vi ${wallet.name}`,
+        message: buildWalletShareMessage(walletId),
+      });
+    } catch {
+      setComingSoonAlert({
+        visible: true,
+        title: 'Khong the chia se',
+        message: 'Co loi xay ra khi mo chia se vi.',
+      });
+    }
+  };
+
+  const handleConnectShare = () => {
+    if (wallets.length === 0) {
+      setComingSoonAlert({
+        visible: true,
+        title: 'Chua co vi de chia se',
+        message: 'Ban can tao it nhat 1 vi truoc khi chia se.',
+      });
+      return;
+    }
+
+    if (wallets.length === 1) {
+      handleShareWallet(wallets[0].id);
+      return;
+    }
+
+    setShowShareWalletOptions(true);
   };
 
   const utilities: UtilityTile[] = [
@@ -130,53 +180,36 @@ export const UtilityHubScreen: React.FC = () => {
     },
   ];
 
-  const UtilityItem = ({ tile }: { tile: UtilityTile }) => (
-    <TouchableOpacity
-      style={[
-        styles.utilityRow,
-        {
-          borderLeftColor: tile.color,
-          backgroundColor: `${tile.color}10`,
-        },
-      ]}
-      onPress={() => handleUtilityPress(tile)}
-      activeOpacity={0.75}
-      accessibilityRole="button"
-      accessibilityLabel={tile.title}
-    >
-      <View
-        style={[
-          styles.utilityIconContainer,
-          { backgroundColor: `${tile.color}24`, borderColor: `${tile.color}45` },
-        ]}
-      >
-        <MaterialCommunityIcons name={tile.icon} size={20} color={tile.color} />
-        {hasVisibleBadgeValue(tile.badge) && !hiddenBadges[tile.id] && (
-          <View style={styles.tileBadge}>
-            <Text style={styles.tileBadgeText}>{tile.badge}</Text>
-          </View>
-        )}
-      </View>
-
-      <View style={styles.utilityContent}>
-        <Text style={styles.utilityTitle}>{tile.title}</Text>
-        {!!tile.description && (
-          <Text style={styles.utilityDescription} numberOfLines={1}>
-            {tile.description}
-          </Text>
-        )}
-      </View>
-
-      <MaterialCommunityIcons name="chevron-right" size={20} color={tile.color} />
-    </TouchableOpacity>
-  );
-
   const UtilityList = () => (
-    <View style={styles.utilitiesList}>
+    <View style={styles.listContainer}>
       {utilities.map((tile, index) => (
         <React.Fragment key={tile.id}>
-          <UtilityItem tile={tile} />
-          {index < utilities.length - 1 && <View style={styles.utilitiesSpacer} />}
+          <TouchableOpacity
+            style={styles.listItem}
+            onPress={() => handleUtilityPress(tile)}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={tile.title}
+          >
+            <View style={[styles.iconBox, { backgroundColor: `${tile.color}15` }]}>
+              <MaterialCommunityIcons name={tile.icon} size={22} color={tile.color} />
+            </View>
+
+            <View style={styles.itemContent}>
+              <Text style={styles.itemTitle}>{tile.title}</Text>
+              {tile.description && <Text style={styles.itemDesc}>{tile.description}</Text>}
+            </View>
+
+            {hasVisibleBadgeValue(tile.badge) && !hiddenBadges[tile.id] && (
+              <View style={styles.itemBadge}>
+                <Text style={styles.itemBadgeText}>{tile.badge}</Text>
+              </View>
+            )}
+
+            <MaterialCommunityIcons name="chevron-right" size={20} color="#C7C7CC" />
+          </TouchableOpacity>
+
+          {index < utilities.length - 1 && <View style={styles.divider} />}
         </React.Fragment>
       ))}
     </View>
@@ -213,6 +246,25 @@ export const UtilityHubScreen: React.FC = () => {
 
         {/* Utilities List */}
         <UtilityList />
+
+        <View style={styles.socialSection}>
+          <Text style={styles.socialTitle}>Kết nối & chia sẻ</Text>
+          <View style={styles.socialActionsRow}>
+            <TouchableOpacity style={styles.socialActionBtn} onPress={handleConnectShare} activeOpacity={0.85}>
+              <MaterialCommunityIcons name="share-variant-outline" size={18} color={Colors.income} />
+              <Text style={styles.socialActionText}>Chia sẻ vào ví</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.socialActionBtn}
+              onPress={() => navigation.navigate('WalletManagement')}
+              activeOpacity={0.85}
+            >
+              <MaterialCommunityIcons name="wallet-outline" size={18} color={Colors.brand.blue} />
+              <Text style={styles.socialActionText}>Quản lý ví</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
 
         {/* Quick Links */}
         <View style={styles.quickLinks}>
@@ -273,6 +325,24 @@ export const UtilityHubScreen: React.FC = () => {
         confirmText="Đã hiểu"
         onConfirm={() => setComingSoonAlert((prev) => ({ ...prev, visible: false }))}
         onCancel={() => setComingSoonAlert((prev) => ({ ...prev, visible: false }))}
+      />
+
+      <CustomAlertModal
+        visible={showShareWalletOptions}
+        mode="options"
+        title="Chọn ví để chia sẻ"
+        message="Bạn muốn chia sẻ thông tin ví nào?"
+        options={[
+          ...wallets.slice(0, 6).map((wallet) => ({
+            text: `${wallet.name} • ${formatCurrencyFull(wallet.balance)}`,
+            onPress: () => {
+              setShowShareWalletOptions(false);
+              handleShareWallet(wallet.id);
+            },
+          })),
+          { text: 'Hủy', style: 'cancel' as const, onPress: () => setShowShareWalletOptions(false) },
+        ]}
+        onCancel={() => setShowShareWalletOptions(false)}
       />
     </SafeAreaView>
   );
@@ -340,67 +410,93 @@ const styles = StyleSheet.create({
     color: Colors.text.secondary,
     marginTop: 2,
   },
-  utilitiesList: {
-    marginTop: Spacing.xs,
-  },
-  utilityRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  listContainer: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 12,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: Colors.border.default,
-    borderLeftWidth: 4,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    elevation: 2,
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 3,
+    marginVertical: Spacing.md,
   },
-  utilityIconContainer: {
-    width: 38,
-    height: 38,
+  listItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 16,
+  },
+  iconBox: {
+    width: 40,
+    height: 40,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
-    position: 'relative',
-    marginRight: 10,
-    borderWidth: 1,
+    marginRight: 16,
   },
-  utilityContent: {
+  itemContent: {
     flex: 1,
-    marginRight: 8,
+    justifyContent: 'center',
   },
-  utilityTitle: {
+  itemTitle: {
     ...Typography.smallBold,
+    fontSize: 15,
     color: Colors.text.primary,
   },
-  utilityDescription: {
+  itemDesc: {
     ...Typography.xs,
     color: Colors.text.secondary,
-    marginTop: 1,
+    marginTop: 2,
   },
-  tileBadge: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
+  divider: {
+    height: 1,
+    backgroundColor: '#F1F3F5',
+  },
+  itemBadge: {
     backgroundColor: '#FF3B30',
-    borderRadius: 12,
-    minWidth: 20,
+    borderRadius: 10,
+    paddingHorizontal: 8,
     height: 20,
     justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: Colors.bg.primary,
+    marginRight: 8,
   },
-  tileBadgeText: {
-    fontSize: 10,
+  itemBadgeText: {
+    fontSize: 11,
     color: '#fff',
-    fontWeight: '800',
+    fontWeight: 'bold',
   },
-  utilitiesSpacer: {
-    height: Spacing.sm,
+  socialSection: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1,
+    borderColor: '#E8EDF5',
+    padding: 12,
+    marginTop: Spacing.xs,
+  },
+  socialTitle: {
+    ...Typography.smallBold,
+    color: Colors.text.primary,
+    marginBottom: 10,
+  },
+  socialActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  socialActionBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: '#F6F9FF',
+    borderWidth: 1,
+    borderColor: '#E6ECF8',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  socialActionText: {
+    ...Typography.smallBold,
+    color: Colors.text.primary,
   },
   quickLinks: {
     gap: 6,

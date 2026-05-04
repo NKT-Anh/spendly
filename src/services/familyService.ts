@@ -7,20 +7,19 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDocs,
   getDoc,
-  onSnapshot,
-  query,
-  orderBy,
+  getDocs,
   limit,
+  onSnapshot,
+  orderBy,
+  query,
+  Unsubscribe,
   updateDoc,
   where,
   writeBatch,
-  Unsubscribe,
 } from 'firebase/firestore';
-import dayjs from 'dayjs';
-import { db } from './firebase';
 import type { Family, FamilyMember, FamilyTransaction } from '../types';
+import { db } from './firebase';
 
 // ─── Collection refs ────────────────────────────────────────
 const familiesCol = () => collection(db, 'families');
@@ -40,7 +39,7 @@ const randomCode = (): string => {
 /** Check if an inviteCode already exists in Firestore */
 const isCodeTaken = async (code: string): Promise<boolean> => {
   const snap = await getDocs(
-    query(familiesCol(), where('inviteCode', '==', code))
+    query(familiesCol(), where('inviteCode', '==', code), limit(1))
   );
   return !snap.empty;
 };

@@ -7,7 +7,6 @@
     "icon": "./assets/images/icon.png",
     "scheme": "spendly",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
 
     "ios": {
       "supportsTablet": true,
@@ -20,18 +19,20 @@
     },
 
     "android": {
-      "package": "com.thaianh2003.spendly",
+      "package": "com.thaianh.spendly.finance",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/icon.png",
-        "backgroundColor": "#E6F4FE"
+        "backgroundColor": "#E6F4FE",
       },
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.READ_MEDIA_IMAGES"
-      ]
+      ],
+      "versionCode": 1
     },
 
     "web": {
+      // "output": "static",
       "output": "single",
       "favicon": "./assets/images/icon.png"
     },

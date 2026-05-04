@@ -2,26 +2,26 @@
 // SPENDLY - SpendingGroup Service (Production Realtime & Sync)
 // ============================================================
 import {
-  arrayUnion,
-  collection,
-  doc,
-  getDocs,
-  increment,
-  limit,
-  onSnapshot,
-  orderBy,
-  query,
-  runTransaction,
-  where,
-  writeBatch
+    arrayUnion,
+    collection,
+    doc,
+    getDocs,
+    increment,
+    limit,
+    onSnapshot,
+    orderBy,
+    query,
+    runTransaction,
+    where,
+    writeBatch
 } from 'firebase/firestore';
 import {
-  MemberQuota,
-  SharedWallet,
-  SpendingGroup,
-  SpendingGroupActivityLog,
-  SpendingGroupMember,
-  SpendingGroupTransaction
+    MemberQuota,
+    SharedWallet,
+    SpendingGroup,
+    SpendingGroupActivityLog,
+    SpendingGroupMember,
+    SpendingGroupTransaction
 } from '../types';
 import { db } from './firebase';
 
@@ -325,7 +325,8 @@ export const spendingGroupService = {
   subscribeMyGroups: (userId: string, onUpdate: (groups: SpendingGroup[]) => void) => {
     const q = query(
       collection(db, SG_COL),
-      where('memberIds', 'array-contains', userId)
+      where('memberIds', 'array-contains', userId),
+      limit(50)
     );
     return onSnapshot(q, (snapshot) => {
       const groups = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as SpendingGroup));

@@ -9,11 +9,29 @@
       "distribution": "internal"
     },
     "preview": {
-      "distribution": "internal"
-    },
+  "distribution": "internal",
+  "env": {
+    "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyBjzW6yHrus5ojY75ygSNk1Xzs_4Vcg87g",
+    "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "spendly-60cfc.firebaseapp.com",
+    "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "spendly-60cfc",
+    "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET": "spendly-60cfc.firebasestorage.app",
+    "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": "105065141572",
+    "EXPO_PUBLIC_FIREBASE_APP_ID": "1:105065141572:web:97f4d7e825421031333311",
+    "EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID": "G-F3P8EBCM8H"
+  }
+},
     "production": {
-      "autoIncrement": true
-    }
+  "autoIncrement": true,
+  "env": {
+    "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyBjzW6yHrus5ojY75ygSNk1Xzs_4Vcg87g",
+    "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "spendly-60cfc.firebaseapp.com",
+    "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "spendly-60cfc",
+    "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET": "spendly-60cfc.firebasestorage.app",
+    "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": "105065141572",
+    "EXPO_PUBLIC_FIREBASE_APP_ID": "1:105065141572:web:97f4d7e825421031333311",
+    "EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID": "G-F3P8EBCM8H"
+  }
+}
   },
   "submit": {
     "production": {}

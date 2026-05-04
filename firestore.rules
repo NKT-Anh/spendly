@@ -7,6 +7,14 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isLimitedListQuery(maxLimit) {
+      return request.query.limit != null && request.query.limit <= maxLimit;
+    }
+
+    function isNonEmptyString(value, maxLen) {
+      return value is string && value.size() > 0 && value.size() <= maxLen;
+    }
+
     function isGroupAdmin(groupId) {
       return isAuth() &&
         request.auth.uid == get(/databases/$(database)/documents/spending_groups/$(groupId)).data.adminId;
@@ -19,9 +27,28 @@ service cloud.firestore {
 
     // ── USERS ────────────────────────────────────────────────────
     match /users/{userId} {
-      // Cho phép đọc để tìm user qua email khi mời vào nhóm
-      allow read: if isAuth();
-      allow write: if isAuth() && request.auth.uid == userId;
+      // get profile cá nhân
+      allow get: if isAuth() && request.auth.uid == userId;
+
+      // list có giới hạn nhỏ để phục vụ find-by-email (limit(1))
+      allow list: if isAuth() && isLimitedListQuery(1);
+
+      allow create: if isAuth()
+        && request.auth.uid == userId
+        && request.resource.data.id == userId
+        && request.resource.data.email is string
+        && request.resource.data.name is string
+        && request.resource.data.createdAt is number
+        && request.resource.data.updatedAt is number;
+
+      allow update: if isAuth()
+        && request.auth.uid == userId
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt is number;
+
+      allow delete: if false;
     }
 
     // ── TRANSACTIONS (Personal) ──────────────────────────────────
@@ -29,7 +56,22 @@ service cloud.firestore {
       allow read, update, delete: if isAuth()
         && request.auth.uid == resource.data.userId;
       allow create: if isAuth()
-        && request.auth.uid == request.resource.data.userId;
+        && request.auth.uid == request.resource.data.userId
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0
+        && request.resource.data.type in ['income', 'expense']
+        && isNonEmptyString(request.resource.data.categoryId, 50)
+        && isNonEmptyString(request.resource.data.categoryName, 100)
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 500
+        && isNonEmptyString(request.resource.data.walletId, 120)
+        && isNonEmptyString(request.resource.data.walletName, 120)
+        && isNonEmptyString(request.resource.data.date, 20)
+        && isNonEmptyString(request.resource.data.month, 20)
+        && isNonEmptyString(request.resource.data.year, 10)
+        && request.resource.data.timestamp is number
+        && request.resource.data.createdAt is number
+        && request.resource.data.updatedAt is number;
     }
 
     // ── WALLETS (Personal) ───────────────────────────────────────
@@ -37,7 +79,14 @@ service cloud.firestore {
       allow read, update, delete: if isAuth()
         && request.auth.uid == resource.data.userId;
       allow create: if isAuth()
-        && request.auth.uid == request.resource.data.userId;
+        && request.auth.uid == request.resource.data.userId
+        && isNonEmptyString(request.resource.data.name, 80)
+        && request.resource.data.type in ['cash', 'bank', 'saving', 'e-wallet', 'credit-card', 'debit-card']
+        && request.resource.data.balance is number
+        && request.resource.data.color is string
+        && request.resource.data.icon is string
+        && request.resource.data.createdAt is number
+        && request.resource.data.updatedAt is number;
     }
 
     // ── GOALS (Personal) ─────────────────────────────────────────
@@ -45,24 +94,50 @@ service cloud.firestore {
       allow read, update, delete: if isAuth()
         && request.auth.uid == resource.data.userId;
       allow create: if isAuth()
-        && request.auth.uid == request.resource.data.userId;
+        && request.auth.uid == request.resource.data.userId
+        && isNonEmptyString(request.resource.data.title, 120)
+        && request.resource.data.targetAmount is number
+        && request.resource.data.targetAmount > 0
+        && request.resource.data.currentAmount is number
+        && request.resource.data.currentAmount >= 0
+        && isNonEmptyString(request.resource.data.deadline, 20)
+        && request.resource.data.createdAt is number;
     }
 
     match /subscriptions/{subId} {
       allow read, update, delete: if isAuth()
         && request.auth.uid == resource.data.userId;
       allow create: if isAuth()
-        && request.auth.uid == request.resource.data.userId;
+        && request.auth.uid == request.resource.data.userId
+        && isNonEmptyString(request.resource.data.name, 120)
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0
+        && request.resource.data.billingCycle in ['weekly', 'monthly', 'yearly']
+        && isNonEmptyString(request.resource.data.nextBillingDate, 20)
+        && request.resource.data.createdAt is number;
     }
 
     // ── SPENDING GROUPS ──────────────────────────────────────────
     match /spending_groups/{spendingGroupId} {
 
-      // Mọi user đã đăng nhập đều đọc được (để tìm nhóm theo tên, subscription)
-      allow read: if isAuth();
+      // get: chỉ admin/member active
+      allow get: if isAuth() && (
+        request.auth.uid == resource.data.adminId
+        || isGroupMember(spendingGroupId)
+      );
 
-      // Mọi user đã đăng nhập đều tạo nhóm được
-      allow create: if isAuth();
+      // list: giữ flow tìm nhóm theo tên nhưng giới hạn limit nhỏ
+      allow list: if isAuth() && isLimitedListQuery(50);
+
+      // Tạo nhóm với validate dữ liệu tối thiểu
+      allow create: if isAuth()
+        && request.resource.data.adminId == request.auth.uid
+        && isNonEmptyString(request.resource.data.name, 80)
+        && request.resource.data.memberIds is list
+        && request.resource.data.memberIds.hasAll([request.auth.uid])
+        && request.resource.data.members is list
+        && request.resource.data.createdAt is number
+        && request.resource.data.updatedAt is number;
 
       // Update: Admin toàn quyền, hoặc user thường cập nhật members (xin tham gia / phản hồi lời mời)
       // Điều kiện bảo vệ: không được đổi adminId, name, createdAt
@@ -70,9 +145,11 @@ service cloud.firestore {
         request.auth.uid == resource.data.adminId
         ||
         (
+          request.resource.data.id == resource.data.id &&
           request.resource.data.adminId == resource.data.adminId &&
           request.resource.data.name == resource.data.name &&
-          request.resource.data.createdAt == resource.data.createdAt
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.updatedAt is number
         )
       );
 
@@ -81,15 +158,39 @@ service cloud.firestore {
 
       // ── Activity Logs (Subcollection) ──────────────────────────
       match /logs/{logId} {
-        // Mọi thành viên (kể cả pending) đọc được logs = đã đăng nhập
-        allow read: if isAuth();
-        allow create: if isAuth();
+        // Chỉ admin/member active của chính nhóm đọc được
+        allow read: if isAuth() && (
+          request.auth.uid == get(/databases/$(database)/documents/spending_groups/$(spendingGroupId)).data.adminId
+          || isGroupMember(spendingGroupId)
+        );
+
+        // Chỉ admin/member active được ghi log và không được giả mạo userId/groupId
+        allow create: if isAuth()
+          && (
+            request.auth.uid == get(/databases/$(database)/documents/spending_groups/$(spendingGroupId)).data.adminId
+            || isGroupMember(spendingGroupId)
+          )
+          && request.resource.data.spendingGroupId == spendingGroupId
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.timestamp is number
+          && request.resource.data.userName is string
+          && request.resource.data.action in ['create', 'update', 'delete', 'invite', 'join', 'leave']
+          && request.resource.data.targetType in ['group', 'member', 'wallet', 'transaction', 'quota', 'goal']
+          && request.resource.data.targetName is string
+          && request.resource.data.content is string;
       }
     }
 
     // ── SHARED WALLETS ───────────────────────────────────────────
     match /shared_wallets/{walletId} {
-      allow create: if isAuth();
+      allow create: if isAuth()
+        && isGroupMember(request.resource.data.spendingGroupId)
+        && request.resource.data.createdBy == request.auth.uid
+        && isNonEmptyString(request.resource.data.name, 80)
+        && request.resource.data.type in ['cash', 'bank', 'saving', 'e-wallet', 'credit-card', 'debit-card']
+        && request.resource.data.balance is number
+        && request.resource.data.createdAt is number
+        && request.resource.data.updatedAt is number;
 
       // Đọc & cập nhật: phải là thành viên active (trong memberIds) của nhóm
       allow read, update: if isAuth()
@@ -105,7 +206,12 @@ service cloud.firestore {
     match /spending_group_transactions/{transactionId} {
       // CREATE: dùng request.resource.data (dữ liệu sắp ghi)
       allow create: if isAuth()
-        && isGroupMember(request.resource.data.spendingGroupId);
+        && isGroupMember(request.resource.data.spendingGroupId)
+        && request.resource.data.performedBy == request.auth.uid
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0
+        && request.resource.data.type in ['income', 'expense']
+        && request.resource.data.timestamp is number;
 
       // READ: dùng resource.data (dữ liệu đã tồn tại)
       allow read: if isAuth()
@@ -123,8 +229,11 @@ service cloud.firestore {
         && isGroupMember(resource.data.spendingGroupId);
 
       // Chỉ Admin mới set quota
-      allow write: if isAuth()
+      allow create, update: if isAuth()
         && isGroupAdmin(request.resource.data.spendingGroupId);
+
+      allow delete: if isAuth()
+        && isGroupAdmin(resource.data.spendingGroupId);
     }
 
     // ── CATEGORIES (public reference) ────────────────────────────
@@ -149,13 +258,19 @@ service cloud.firestore {
 
     // ── FAMILIES ─────────────────────────────────────────────────
     match /families/{familyId} {
-      // Đọc: bất kỳ user đăng nhập nào
-      // (cần để join bằng inviteCode — query families where inviteCode == ...)
-      allow read: if isAuth();
+      // get: giữ flow đọc family theo id sau khi đã biết id
+      allow get: if isAuth();
+
+      // list: giữ flow join bằng inviteCode, nhưng bắt buộc limit nhỏ
+      allow list: if isAuth() && isLimitedListQuery(1);
 
       // Tạo: chỉ user đăng nhập, và phải là chính mình làm owner
       allow create: if isAuth()
-        && request.resource.data.ownerId == request.auth.uid;
+        && request.resource.data.ownerId == request.auth.uid
+        && isNonEmptyString(request.resource.data.name, 80)
+        && isNonEmptyString(request.resource.data.ownerName, 80)
+        && isNonEmptyString(request.resource.data.inviteCode, 12)
+        && request.resource.data.createdAt is number;
 
       // Cập nhật: chỉ owner (ownerId trên doc)
       allow update: if isAuth()
@@ -175,7 +290,11 @@ service cloud.firestore {
       // Tạo: user đang đăng nhập tạo record cho chính mình
       // (createFamily tạo owner member, joinFamily tạo pending member)
       allow create: if isAuth()
-        && request.resource.data.userId == request.auth.uid;
+        && request.resource.data.userId == request.auth.uid
+        && isNonEmptyString(request.resource.data.familyId, 120)
+        && request.resource.data.role in ['owner', 'member']
+        && request.resource.data.status in ['active', 'pending']
+        && request.resource.data.joinedAt is number;
 
       // Cập nhật: chỉ owner của family đó
       // (approveRequest: set status active)
@@ -198,7 +317,17 @@ service cloud.firestore {
 
       // Tạo: user đăng nhập, và phải ghi đúng userId của mình
       allow create: if isAuth()
-        && request.resource.data.userId == request.auth.uid;
+        && request.resource.data.userId == request.auth.uid
+        && isNonEmptyString(request.resource.data.familyId, 120)
+        && request.resource.data.type in ['income', 'expense']
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0
+        && isNonEmptyString(request.resource.data.category, 80)
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 500
+        && isNonEmptyString(request.resource.data.date, 20)
+        && isNonEmptyString(request.resource.data.month, 20)
+        && request.resource.data.createdAt is number;
 
       // Cập nhật: chỉ người tạo transaction
       allow update: if isAuth()

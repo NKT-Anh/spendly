@@ -2,23 +2,44 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import React, { useMemo, useState } from 'react';
 import {
-    ActivityIndicator,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CustomAlertModal } from '../components/CustomAlertModal';
-import { BorderRadius, Colors, Spacing, Typography } from '../constants/colors';
+import { Colors, Typography } from '../constants/colors';
+import { useTransactions } from '../hooks/useTransactions';
 import { useWallets } from '../hooks/useWallets';
 import { useAuthStore } from '../store/authStore';
+import { formatCurrencyFull } from '../utils/formatters';
+
+const AVATAR_GRADIENTS: [string, string][] = [
+  [Colors.brand.purple, Colors.brand.blue],
+  [Colors.brand.blue, Colors.brand.cyan],
+  ['#10B981', '#34D399'],
+  ['#F59E0B', '#FB7185'],
+];
+
+const AVATAR_STYLE_PREFIX = 'gradient:';
+
+const encodeAvatarStyle = (index: number) => `${AVATAR_STYLE_PREFIX}${index}`;
+
+const decodeAvatarStyle = (avatar?: string) => {
+  if (!avatar?.startsWith(AVATAR_STYLE_PREFIX)) return 0;
+  const index = Number.parseInt(avatar.slice(AVATAR_STYLE_PREFIX.length), 10);
+  return Number.isFinite(index) ? index : 0;
+};
 
 export const AccountScreen: React.FC = () => {
   const { user, isLoading, updateProfile, changePassword, logout } = useAuthStore();
-  const { wallets } = useWallets();
+  const { wallets, getTotalBalance } = useWallets();
+  const { transactions } = useTransactions();
   const [name, setName] = useState(user?.name ?? '');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -26,6 +47,20 @@ export const AccountScreen: React.FC = () => {
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [showDeleteAccountConfirm, setShowDeleteAccountConfirm] = useState(false);
+  const [avatarGradientIndex, setAvatarGradientIndex] = useState(() => decodeAvatarStyle(user?.avatar));
+  const [isSavingAvatarStyle, setIsSavingAvatarStyle] = useState(false);
+  const [systemNotice, setSystemNotice] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    tone: 'success' | 'error' | 'warning' | 'info';
+  }>({
+    visible: false,
+    title: '',
+    message: '',
+    tone: 'info',
+  });
   const [profileFeedback, setProfileFeedback] = useState<{
     visible: boolean;
     message: string;
@@ -64,6 +99,12 @@ export const AccountScreen: React.FC = () => {
       .padStart(2, '0')}/${date.getFullYear()}`;
   }, [user?.createdAt]);
 
+  React.useEffect(() => {
+    setAvatarGradientIndex(decodeAvatarStyle(user?.avatar));
+  }, [user?.avatar]);
+
+  const currentAvatarStyle = encodeAvatarStyle(avatarGradientIndex);
+
   const handleSave = async () => {
     if (!user) return;
 
@@ -88,7 +129,7 @@ export const AccountScreen: React.FC = () => {
 
     setIsSavingProfile(true);
     try {
-      await updateProfile({ name: trimmed });
+      await updateProfile({ name: trimmed, avatar: currentAvatarStyle });
       setProfileFeedback({
         visible: true,
         message: 'Thông tin tài khoản đã được lưu thành công.',
@@ -179,6 +220,121 @@ export const AccountScreen: React.FC = () => {
     setShowLogoutConfirm(true);
   };
 
+  const handleEditAvatarStyle = async () => {
+    if (!user) return;
+
+    const nextIndex = (avatarGradientIndex + 1) % AVATAR_GRADIENTS.length;
+    const nextAvatarStyle = encodeAvatarStyle(nextIndex);
+
+    setIsSavingAvatarStyle(true);
+    try {
+      await updateProfile({ name: name.trim() || user.name, avatar: nextAvatarStyle });
+      setAvatarGradientIndex(nextIndex);
+      setSystemNotice({
+        visible: true,
+        title: 'Đã cập nhật avatar',
+        message: 'Đã đổi kiểu nền avatar cho hồ sơ của bạn và lưu lại thành công.',
+        tone: 'success',
+      });
+    } catch (e) {
+      setSystemNotice({
+        visible: true,
+        title: 'Không thể lưu avatar',
+        message: e instanceof Error ? e.message : 'Đã xảy ra lỗi khi lưu kiểu avatar.',
+        tone: 'error',
+      });
+    } finally {
+      setIsSavingAvatarStyle(false);
+    }
+  };
+
+  const toCsvValue = (value: unknown) => {
+    const raw = String(value ?? '');
+    return `"${raw.replace(/"/g, '""')}"`;
+  };
+
+  const handleExportData = async () => {
+    try {
+      if (transactions.length === 0) {
+        setSystemNotice({
+          visible: true,
+          title: 'Chưa có dữ liệu',
+          message: 'Không có giao dịch để xuất báo cáo CSV.',
+          tone: 'warning',
+        });
+        return;
+      }
+
+      const header = ['id', 'date', 'type', 'amount', 'category', 'wallet', 'note'];
+      const rows = transactions.map((tx) => [
+        tx.id,
+        tx.date,
+        tx.type,
+        tx.amount,
+        tx.categoryName,
+        tx.walletName,
+        tx.note,
+      ]);
+
+      const csv = [header, ...rows]
+        .map((row) => row.map((cell) => toCsvValue(cell)).join(','))
+        .join('\n');
+
+      await Share.share({
+        title: 'Spendly_Transactions.csv',
+        message: csv,
+      });
+    } catch (e) {
+      setSystemNotice({
+        visible: true,
+        title: 'Xuất dữ liệu thất bại',
+        message: e instanceof Error ? e.message : 'Đã xảy ra lỗi khi xuất CSV.',
+        tone: 'error',
+      });
+    }
+  };
+
+  const handleDownloadTemplate = async () => {
+    try {
+      const templateHeader = ['date', 'type', 'amount', 'category', 'wallet', 'note'];
+      const templateSample = ['2026-01-15', 'expense', 120000, 'Ăn uống', 'Ví tiền mặt', 'Cà phê sáng'];
+      const csvTemplate = [templateHeader, templateSample]
+        .map((row) => row.map((cell) => toCsvValue(cell)).join(','))
+        .join('\n');
+
+      await Share.share({
+        title: 'Spendly_CSV_Template.csv',
+        message: csvTemplate,
+      });
+    } catch (e) {
+      setSystemNotice({
+        visible: true,
+        title: 'Tải mẫu thất bại',
+        message: e instanceof Error ? e.message : 'Không thể tạo mẫu CSV lúc này.',
+        tone: 'error',
+      });
+    }
+  };
+
+  const handleImportCsv = () => {
+    setSystemNotice({
+      visible: true,
+      title: 'Nhập CSV',
+      message: 'Đã thêm nút nhập CSV. Bản hiện tại đang chờ tích hợp bộ chọn file và parser để nhập dữ liệu tự động.',
+      tone: 'info',
+    });
+  };
+
+  const handleDeleteAccount = () => {
+    setShowDeleteAccountConfirm(false);
+    setSystemNotice({
+      visible: true,
+      title: 'Xóa tài khoản',
+      message: 'Tính năng xóa tài khoản đang được hoàn thiện để đáp ứng đầy đủ yêu cầu bảo mật và pháp lý.',
+      tone: 'info',
+    });
+  };
+
   if (!user) {
     return (
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.safe}>
@@ -190,36 +346,31 @@ export const AccountScreen: React.FC = () => {
   }
 
   return (
-    <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.safe}>
+    <SafeAreaView edges={['top']} style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <LinearGradient colors={Colors.brand.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.heroCard}>
-          <View style={styles.avatarWrap}>
-            <Text style={styles.avatarText}>{initials}</Text>
-          </View>
-          <View style={styles.heroInfo}>
-            <Text style={styles.heroName}>{name || 'Người dùng'}</Text>
-            <Text style={styles.heroEmail}>{user.email}</Text>
-          </View>
-        </LinearGradient>
-
-        <View style={styles.statsRow}>
-          <View style={styles.statCard}>
-            <MaterialCommunityIcons name="calendar-check-outline" size={18} color={Colors.brand.blue} />
-            <Text style={styles.statLabel}>Tham gia</Text>
-            <Text style={styles.statValue}>{memberSince}</Text>
-          </View>
-          <View style={styles.statCard}>
-            <MaterialCommunityIcons name="wallet-outline" size={18} color={Colors.income} />
-            <Text style={styles.statLabel}>Số ví</Text>
-            <Text style={styles.statValue}>{wallets.length}</Text>
-          </View>
+        <Text style={styles.sectionTitle}>Hồ sơ cá nhân</Text>
+        <View style={styles.profileHeader}>
+          <LinearGradient
+            colors={AVATAR_GRADIENTS[avatarGradientIndex]}
+            style={styles.avatarCircle}
+          >
+            <Text style={styles.avatarTextLarge}>{initials}</Text>
+          </LinearGradient>
+          <Text style={styles.userNameHeader}>{name || 'Người dùng'}</Text>
+          <Text style={styles.userEmailHeader}>{user.email}</Text>
+          <TouchableOpacity style={styles.avatarEditBtn} onPress={handleEditAvatarStyle} activeOpacity={0.8} disabled={isSavingAvatarStyle}>
+            {isSavingAvatarStyle ? (
+              <ActivityIndicator size="small" color={Colors.brand.blue} />
+            ) : (
+              <MaterialCommunityIcons name="image-edit-outline" size={16} color={Colors.brand.blue} />
+            )}
+            <Text style={styles.avatarEditBtnText}>Chỉnh sửa ảnh đại diện</Text>
+          </TouchableOpacity>
         </View>
 
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Thông tin tài khoản</Text>
-
-          <View style={styles.inputWrap}>
-            <Text style={styles.inputLabel}>Tên hiển thị</Text>
+        <View style={styles.surfaceCard}>
+          <View style={styles.inputBox}>
+            <Text style={styles.label}>Tên hiển thị</Text>
             <TextInput
               value={name}
               onChangeText={(value) => {
@@ -228,174 +379,210 @@ export const AccountScreen: React.FC = () => {
                   setProfileFeedback((prev) => ({ ...prev, visible: false }));
                 }
               }}
+              style={styles.textInput}
               placeholder="Nhập tên hiển thị"
-              style={styles.input}
-              placeholderTextColor={Colors.text.disabled}
+              placeholderTextColor="#A1A1A1"
             />
           </View>
-
-          <View style={styles.inputWrap}>
-            <Text style={styles.inputLabel}>Email</Text>
-            <View style={styles.readOnlyField}>
-              <Text style={styles.readOnlyText}>{user.email}</Text>
-            </View>
+          <View style={styles.lineDivider} />
+          <View style={styles.inputBox}>
+            <Text style={styles.label}>Email (Cố định)</Text>
+            <Text style={styles.disabledText}>{user.email}</Text>
           </View>
-
-          <TouchableOpacity style={styles.primaryBtn} onPress={handleSave} disabled={isSavingProfile} activeOpacity={0.9}>
-            {isSavingProfile ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <>
-                <MaterialCommunityIcons name="content-save-outline" size={18} color="#fff" />
-                <Text style={styles.primaryBtnText}>Lưu thay đổi</Text>
-              </>
-            )}
-          </TouchableOpacity>
-
-          {profileFeedback.visible && (
-            <View
-              style={[
-                styles.feedback,
-                profileFeedback.tone === 'success' && styles.feedbackSuccess,
-                profileFeedback.tone === 'error' && styles.feedbackError,
-                profileFeedback.tone === 'warning' && styles.feedbackWarning,
-                profileFeedback.tone === 'info' && styles.feedbackInfo,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.feedbackText,
-                  profileFeedback.tone === 'success' && styles.feedbackTextSuccess,
-                  profileFeedback.tone === 'error' && styles.feedbackTextError,
-                  profileFeedback.tone === 'warning' && styles.feedbackTextWarning,
-                  profileFeedback.tone === 'info' && styles.feedbackTextInfo,
-                ]}
-              >
-                {profileFeedback.message}
-              </Text>
-            </View>
-          )}
         </View>
 
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Thay đổi mật khẩu</Text>
-
-          <View style={styles.inputWrap}>
-            <Text style={styles.inputLabel}>Mật khẩu hiện tại</Text>
-            <View style={styles.passwordInputWrap}>
-              <TextInput
-                value={currentPassword}
-                onChangeText={(value) => {
-                  setCurrentPassword(value);
-                  if (passwordFeedback.visible) {
-                    setPasswordFeedback((prev) => ({ ...prev, visible: false }));
-                  }
-                }}
-                placeholder="Nhập mật khẩu hiện tại"
-                secureTextEntry={!showCurrentPassword}
-                style={styles.passwordInput}
-                placeholderTextColor={Colors.text.disabled}
-              />
-              <TouchableOpacity onPress={() => setShowCurrentPassword(!showCurrentPassword)} activeOpacity={0.7}>
-                <MaterialCommunityIcons
-                  name={showCurrentPassword ? 'eye' : 'eye-off'}
-                  size={18}
-                  color={Colors.text.secondary}
-                />
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          <View style={styles.inputWrap}>
-            <Text style={styles.inputLabel}>Mật khẩu mới</Text>
-            <View style={styles.passwordInputWrap}>
-              <TextInput
-                value={newPassword}
-                onChangeText={(value) => {
-                  setNewPassword(value);
-                  if (passwordFeedback.visible) {
-                    setPasswordFeedback((prev) => ({ ...prev, visible: false }));
-                  }
-                }}
-                placeholder="Nhập mật khẩu mới (tối thiểu 6 ký tự)"
-                secureTextEntry={!showNewPassword}
-                style={styles.passwordInput}
-                placeholderTextColor={Colors.text.disabled}
-              />
-              <TouchableOpacity onPress={() => setShowNewPassword(!showNewPassword)} activeOpacity={0.7}>
-                <MaterialCommunityIcons
-                  name={showNewPassword ? 'eye' : 'eye-off'}
-                  size={18}
-                  color={Colors.text.secondary}
-                />
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          <View style={styles.inputWrap}>
-            <Text style={styles.inputLabel}>Xác nhận mật khẩu</Text>
-            <View style={styles.passwordInputWrap}>
-              <TextInput
-                value={confirmPassword}
-                onChangeText={(value) => {
-                  setConfirmPassword(value);
-                  if (passwordFeedback.visible) {
-                    setPasswordFeedback((prev) => ({ ...prev, visible: false }));
-                  }
-                }}
-                placeholder="Nhập lại mật khẩu mới"
-                secureTextEntry={!showConfirmPassword}
-                style={styles.passwordInput}
-                placeholderTextColor={Colors.text.disabled}
-              />
-              <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)} activeOpacity={0.7}>
-                <MaterialCommunityIcons
-                  name={showConfirmPassword ? 'eye' : 'eye-off'}
-                  size={18}
-                  color={Colors.text.secondary}
-                />
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          <TouchableOpacity style={styles.secondaryBtn} onPress={handleChangePassword} disabled={isChangingPassword} activeOpacity={0.9}>
-            {isChangingPassword ? (
-              <ActivityIndicator size="small" color={Colors.brand.blue} />
-            ) : (
-              <>
-                <MaterialCommunityIcons name="lock-reset" size={18} color={Colors.brand.blue} />
-                <Text style={styles.secondaryBtnText}>Cập nhật mật khẩu</Text>
-              </>
-            )}
-          </TouchableOpacity>
-
-          {passwordFeedback.visible && (
-            <View
-              style={[
-                styles.feedback,
-                passwordFeedback.tone === 'success' && styles.feedbackSuccess,
-                passwordFeedback.tone === 'error' && styles.feedbackError,
-                passwordFeedback.tone === 'warning' && styles.feedbackWarning,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.feedbackText,
-                  passwordFeedback.tone === 'success' && styles.feedbackTextSuccess,
-                  passwordFeedback.tone === 'error' && styles.feedbackTextError,
-                  passwordFeedback.tone === 'warning' && styles.feedbackTextWarning,
-                ]}
-              >
-                {passwordFeedback.message}
-              </Text>
-            </View>
+        <TouchableOpacity style={styles.btnSave} onPress={handleSave} disabled={isSavingProfile} activeOpacity={0.8}>
+          {isSavingProfile ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.btnSaveText}>Cập nhật thông tin</Text>
           )}
-        </View>
-
-        <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout} disabled={isLoading} activeOpacity={0.9}>
-          <MaterialCommunityIcons name="logout" size={18} color={Colors.error} />
-          <Text style={styles.logoutText}>Đăng xuất</Text>
         </TouchableOpacity>
+
+        {profileFeedback.visible && (
+          <View
+            style={[
+              styles.feedback,
+              profileFeedback.tone === 'success' && styles.feedbackSuccess,
+              profileFeedback.tone === 'error' && styles.feedbackError,
+              profileFeedback.tone === 'warning' && styles.feedbackWarning,
+              profileFeedback.tone === 'info' && styles.feedbackInfo,
+            ]}
+          >
+            <Text
+              style={[
+                styles.feedbackText,
+                profileFeedback.tone === 'success' && styles.feedbackTextSuccess,
+                profileFeedback.tone === 'error' && styles.feedbackTextError,
+                profileFeedback.tone === 'warning' && styles.feedbackTextWarning,
+                profileFeedback.tone === 'info' && styles.feedbackTextInfo,
+              ]}
+            >
+              {profileFeedback.message}
+            </Text>
+          </View>
+        )}
+
+        <Text style={[styles.sectionTitle, styles.sectionGap]}>Quản lý chi tiêu</Text>
+        <View style={styles.statsRow}>
+          <View style={styles.statItem}>
+            <Text style={styles.statLabelText}>Tổng tài sản hiện tại</Text>
+            <Text style={styles.assetValue}>{formatCurrencyFull(getTotalBalance())}</Text>
+          </View>
+          <View style={styles.metaRow}>
+            <View style={styles.metaPill}>
+              <MaterialCommunityIcons name="wallet-outline" size={14} color={Colors.brand.blue} />
+              <Text style={styles.metaPillText}>{wallets.length} ví</Text>
+            </View>
+            <View style={styles.metaPill}>
+              <MaterialCommunityIcons name="calendar-check-outline" size={14} color={Colors.brand.blue} />
+              <Text style={styles.metaPillText}>Từ {memberSince}</Text>
+            </View>
+          </View>
+        </View>
+
+        <TouchableOpacity style={styles.btnSecondary} onPress={handleExportData} activeOpacity={0.8}>
+          <MaterialCommunityIcons name="file-export-outline" size={18} color={Colors.brand.blue} />
+          <Text style={styles.btnSecondaryText}>Xuất dữ liệu CSV</Text>
+        </TouchableOpacity>
+
+        <View style={styles.csvActionRow}>
+          <TouchableOpacity style={[styles.btnSecondary, styles.csvActionBtn]} onPress={handleDownloadTemplate} activeOpacity={0.8}>
+            <MaterialCommunityIcons name="file-download-outline" size={18} color={Colors.brand.blue} />
+            <Text style={styles.btnSecondaryText}>Tải mẫu CSV</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={[styles.btnSecondary, styles.csvActionBtn]} onPress={handleImportCsv} activeOpacity={0.8}>
+            <MaterialCommunityIcons name="file-upload-outline" size={18} color={Colors.brand.blue} />
+            <Text style={styles.btnSecondaryText}>Nhập CSV</Text>
+          </TouchableOpacity>
+        </View>
+
+        <Text style={styles.sectionTitle}>Thiết lập ứng dụng</Text>
+        <View style={styles.surfaceCard}>
+          <TouchableOpacity style={styles.listRow} onPress={handleExportData} activeOpacity={0.8}>
+            <MaterialCommunityIcons name="database-export-outline" size={22} color={Colors.income} />
+            <Text style={styles.listText}>Xuất dữ liệu (Excel)</Text>
+            <MaterialCommunityIcons name="chevron-right" size={20} color="#CCC" />
+          </TouchableOpacity>
+        </View>
+
+        <Text style={[styles.sectionTitle, styles.sectionGap]}>Bảo mật</Text>
+        <View style={styles.surfaceCard}>
+          <View style={styles.passwordRow}>
+            <TextInput
+              value={currentPassword}
+              onChangeText={(value) => {
+                setCurrentPassword(value);
+                if (passwordFeedback.visible) {
+                  setPasswordFeedback((prev) => ({ ...prev, visible: false }));
+                }
+              }}
+              placeholder="Mật khẩu hiện tại"
+              placeholderTextColor="#A1A1A1"
+              secureTextEntry={!showCurrentPassword}
+              style={styles.flexInput}
+            />
+            <TouchableOpacity onPress={() => setShowCurrentPassword(!showCurrentPassword)} activeOpacity={0.7}>
+              <MaterialCommunityIcons name={showCurrentPassword ? 'eye' : 'eye-off'} size={20} color="#999" />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.lineDivider} />
+
+          <View style={styles.passwordRow}>
+            <TextInput
+              value={newPassword}
+              onChangeText={(value) => {
+                setNewPassword(value);
+                if (passwordFeedback.visible) {
+                  setPasswordFeedback((prev) => ({ ...prev, visible: false }));
+                }
+              }}
+              placeholder="Mật khẩu mới"
+              placeholderTextColor="#A1A1A1"
+              secureTextEntry={!showNewPassword}
+              style={styles.flexInput}
+            />
+            <TouchableOpacity onPress={() => setShowNewPassword(!showNewPassword)} activeOpacity={0.7}>
+              <MaterialCommunityIcons name={showNewPassword ? 'eye' : 'eye-off'} size={20} color="#999" />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.lineDivider} />
+
+          <View style={styles.passwordRow}>
+            <TextInput
+              value={confirmPassword}
+              onChangeText={(value) => {
+                setConfirmPassword(value);
+                if (passwordFeedback.visible) {
+                  setPasswordFeedback((prev) => ({ ...prev, visible: false }));
+                }
+              }}
+              placeholder="Nhập lại mật khẩu mới"
+              placeholderTextColor="#A1A1A1"
+              secureTextEntry={!showConfirmPassword}
+              style={styles.flexInput}
+            />
+            <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)} activeOpacity={0.7}>
+              <MaterialCommunityIcons name={showConfirmPassword ? 'eye' : 'eye-off'} size={20} color="#999" />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <TouchableOpacity style={styles.btnSecondary} onPress={handleChangePassword} disabled={isChangingPassword} activeOpacity={0.8}>
+          {isChangingPassword ? (
+            <ActivityIndicator color={Colors.brand.blue} />
+          ) : (
+            <Text style={styles.btnSecondaryText}>Đổi mật khẩu</Text>
+          )}
+        </TouchableOpacity>
+
+        {passwordFeedback.visible && (
+          <View
+            style={[
+              styles.feedback,
+              passwordFeedback.tone === 'success' && styles.feedbackSuccess,
+              passwordFeedback.tone === 'error' && styles.feedbackError,
+              passwordFeedback.tone === 'warning' && styles.feedbackWarning,
+            ]}
+          >
+            <Text
+              style={[
+                styles.feedbackText,
+                passwordFeedback.tone === 'success' && styles.feedbackTextSuccess,
+                passwordFeedback.tone === 'error' && styles.feedbackTextError,
+                passwordFeedback.tone === 'warning' && styles.feedbackTextWarning,
+              ]}
+            >
+              {passwordFeedback.message}
+            </Text>
+          </View>
+        )}
+
+        <TouchableOpacity
+          style={styles.btnDanger}
+          onPress={() => setShowDeleteAccountConfirm(true)}
+          disabled={isLoading}
+          activeOpacity={0.8}
+        >
+          <MaterialCommunityIcons name="account-remove-outline" size={18} color={Colors.error} />
+          <Text style={styles.btnDangerText}>Xóa tài khoản</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.btnLogout} onPress={handleLogout} disabled={isLoading} activeOpacity={0.8}>
+          <MaterialCommunityIcons name="power" size={20} color={Colors.error} />
+          <Text style={styles.btnLogoutText}>Đăng xuất tài khoản</Text>
+        </TouchableOpacity>
+
+          <Text style={[styles.sectionTitle, { color: Colors.error, marginTop: 20 }]}>Khu vực nguy hiểm</Text>
+          <View style={[styles.surfaceCard, styles.dangerCard]}>
+            <TouchableOpacity style={styles.listRow} onPress={() => setShowDeleteAccountConfirm(true)} activeOpacity={0.8}>
+              <MaterialCommunityIcons name="account-remove-outline" size={22} color={Colors.error} />
+              <Text style={[styles.listText, styles.dangerText]}>Xóa tài khoản</Text>
+            </TouchableOpacity>
+          </View>
       </ScrollView>
 
       <CustomAlertModal
@@ -412,144 +599,145 @@ export const AccountScreen: React.FC = () => {
           logout();
         }}
       />
+
+      <CustomAlertModal
+        visible={showDeleteAccountConfirm}
+        mode="confirm"
+        title="Xóa tài khoản"
+        message="Bạn chuẩn bị xóa tài khoản. Hành động này sẽ cần xác minh bổ sung và có thể không thể hoàn tác."
+        tone="error"
+        confirmText="Tiếp tục"
+        cancelText="Hủy"
+        onCancel={() => setShowDeleteAccountConfirm(false)}
+        onConfirm={handleDeleteAccount}
+      />
+
+      <CustomAlertModal
+        visible={systemNotice.visible}
+        mode="notify"
+        title={systemNotice.title}
+        message={systemNotice.message}
+        tone={systemNotice.tone}
+        confirmText="Đã hiểu"
+        onCancel={() => setSystemNotice((prev) => ({ ...prev, visible: false }))}
+        onConfirm={() => setSystemNotice((prev) => ({ ...prev, visible: false }))}
+      />
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: Colors.bg.primary,
-  },
-  content: {
-    padding: Spacing.md,
-    paddingBottom: 120,
-    gap: Spacing.md,
-  },
-  heroCard: {
-    borderRadius: BorderRadius.xl,
-    padding: Spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-  },
-  avatarWrap: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
+  safe: { flex: 1, backgroundColor: '#F8F9FB' },
+  content: { padding: 20, paddingBottom: 40 },
+
+  profileHeader: { alignItems: 'center', marginBottom: 20 },
+  avatarCircle: {
+    width: 90,
+    height: 90,
+    borderRadius: 45,
     justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 15,
+    shadowColor: Colors.brand.purple,
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    elevation: 8,
   },
-  avatarText: {
-    ...Typography.h2,
-    color: '#fff',
-  },
-  heroInfo: {
-    flex: 1,
-  },
-  heroName: {
-    ...Typography.bodyBold,
-    color: '#fff',
-    fontSize: 18,
-  },
-  heroEmail: {
-    ...Typography.small,
-    color: 'rgba(255,255,255,0.9)',
-    marginTop: 2,
-  },
-  statsRow: {
+  avatarTextLarge: { color: '#fff', fontSize: 32, fontWeight: 'bold' },
+  userNameHeader: { ...Typography.h3, color: Colors.text.primary },
+  userEmailHeader: { ...Typography.body, color: Colors.text.secondary, marginTop: 4 },
+  avatarEditBtn: {
+    marginTop: 10,
     flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  statCard: {
-    flex: 1,
-    backgroundColor: Colors.bg.secondary,
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1,
-    borderColor: Colors.border.default,
-    padding: Spacing.sm,
-    gap: 4,
-  },
-  statLabel: {
-    ...Typography.xs,
-    color: Colors.text.secondary,
-  },
-  statValue: {
-    ...Typography.smallBold,
-    color: Colors.text.primary,
-  },
-  section: {
-    backgroundColor: Colors.bg.secondary,
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1,
-    borderColor: Colors.border.default,
-    padding: Spacing.md,
-    gap: Spacing.sm,
-  },
-  sectionTitle: {
-    ...Typography.bodyBold,
-    color: Colors.text.primary,
-  },
-  inputWrap: {
+    alignItems: 'center',
     gap: 6,
-  },
-  inputLabel: {
-    ...Typography.small,
-    color: Colors.text.secondary,
-  },
-  input: {
+    paddingHorizontal: 12,
+    height: 34,
+    borderRadius: 999,
+    backgroundColor: `${Colors.brand.blue}14`,
     borderWidth: 1,
-    borderColor: Colors.border.default,
-    backgroundColor: Colors.bg.primary,
-    borderRadius: BorderRadius.md,
-    paddingHorizontal: Spacing.sm,
-    height: 44,
+    borderColor: `${Colors.brand.blue}35`,
+  },
+  avatarEditBtnText: {
+    ...Typography.smallBold,
+    color: Colors.brand.blue,
+  },
+
+  statsRow: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 12,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+  },
+  statItem: { gap: 4 },
+  statLabelText: { ...Typography.xs, color: Colors.text.secondary },
+  assetValue: {
+    ...Typography.h3,
     color: Colors.text.primary,
-    ...Typography.body,
   },
-  readOnlyField: {
+  metaRow: {
+    marginTop: 10,
+    flexDirection: 'row',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  metaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: `${Colors.brand.blue}12`,
     borderWidth: 1,
-    borderColor: Colors.border.default,
-    backgroundColor: Colors.bg.tertiary,
-    borderRadius: BorderRadius.md,
-    paddingHorizontal: Spacing.sm,
-    height: 44,
-    justifyContent: 'center',
+    borderColor: `${Colors.brand.blue}30`,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    height: 30,
   },
-  readOnlyText: {
+  metaPillText: {
+    ...Typography.xs,
+    color: Colors.brand.blue,
+  },
+
+  sectionTitle: { ...Typography.smallBold, color: Colors.text.secondary, marginBottom: 10, marginLeft: 5 },
+  sectionGap: { marginTop: 25 },
+  surfaceCard: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#F0F0F0',
+  },
+  inputBox: { paddingVertical: 12 },
+  label: { ...Typography.xs, color: Colors.text.secondary, marginBottom: 4 },
+  textInput: { ...Typography.body, color: Colors.text.primary, height: 30, padding: 0 },
+  disabledText: { ...Typography.body, color: Colors.text.disabled },
+  lineDivider: { height: 1, backgroundColor: '#F5F5F5' },
+  listRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+    gap: 10,
+  },
+  listText: {
     ...Typography.body,
+    color: Colors.text.primary,
+    flex: 1,
+  },
+  subValue: {
+    ...Typography.smallBold,
     color: Colors.text.secondary,
+    marginRight: 2,
   },
-  primaryBtn: {
-    marginTop: 4,
-    height: 44,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.brand.purple,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    gap: 8,
+  dangerCard: {
+    borderColor: '#FFD6D6',
   },
-  primaryBtnText: {
-    ...Typography.smallBold,
-    color: '#fff',
-  },
-  logoutBtn: {
-    height: 44,
-    borderRadius: BorderRadius.full,
-    backgroundColor: `${Colors.error}15`,
-    borderWidth: 1,
-    borderColor: `${Colors.error}45`,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    gap: 8,
-  },
-  logoutText: {
-    ...Typography.smallBold,
+  dangerText: {
     color: Colors.error,
   },
+
   emptyWrap: {
     flex: 1,
     alignItems: 'center',
@@ -559,45 +747,76 @@ const styles = StyleSheet.create({
     ...Typography.bodyBold,
     color: Colors.text.secondary,
   },
-  passwordInputWrap: {
-    borderWidth: 1,
-    borderColor: Colors.border.default,
-    backgroundColor: Colors.bg.primary,
-    borderRadius: BorderRadius.md,
-    paddingHorizontal: Spacing.sm,
-    height: 44,
+  passwordRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    height: 55,
   },
-  passwordInput: {
-    flex: 1,
-    color: Colors.text.primary,
-    ...Typography.body,
-    height: '100%',
+  flexInput: { flex: 1, ...Typography.body, color: Colors.text.primary },
+
+  btnSave: {
+    backgroundColor: Colors.brand.purple,
+    borderRadius: 12,
+    height: 50,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 15,
   },
-  secondaryBtn: {
-    marginTop: 4,
-    height: 44,
-    borderRadius: BorderRadius.full,
-    backgroundColor: `${Colors.brand.blue}15`,
+  btnSaveText: { color: '#fff', ...Typography.bodyBold },
+
+  btnSecondary: {
     borderWidth: 1,
-    borderColor: `${Colors.brand.blue}45`,
+    borderColor: Colors.brand.blue,
+    borderRadius: 12,
+    height: 50,
+    justifyContent: 'center',
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+  },
+  btnSecondaryText: { color: Colors.brand.blue, ...Typography.bodyBold },
+  csvActionRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  csvActionBtn: {
+    flex: 1,
+    marginTop: 10,
+  },
+
+  btnDanger: {
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: `${Colors.error}45`,
+    backgroundColor: `${Colors.error}12`,
+    borderRadius: 12,
+    height: 50,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
     gap: 8,
   },
-  secondaryBtnText: {
-    ...Typography.smallBold,
-    color: Colors.brand.blue,
+  btnDangerText: {
+    ...Typography.bodyBold,
+    color: Colors.error,
   },
+
+  btnLogout: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 40,
+    paddingBottom: 20,
+  },
+  btnLogoutText: { color: Colors.error, ...Typography.bodyBold, marginLeft: 8 },
+
   feedback: {
     marginTop: 10,
-    borderRadius: BorderRadius.md,
+    borderRadius: 12,
     borderWidth: 1,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: Spacing.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   feedbackSuccess: {
     backgroundColor: Colors.successLight,
